@@ -27,19 +27,23 @@ const searchPublicRiders = async ({ q, region, limit = 20 }) => {
   const andConditions = [];
 
   if (q) {
-    const cleanQuery = q.replace(/^@/, '');
-    const regex = new RegExp(escapeRegex(cleanQuery), 'i');
+    const cleanQuery = q.replace(/^@+/, '').trim();
+    if (cleanQuery) {
+      const regex = new RegExp(escapeRegex(cleanQuery), 'i');
 
-    andConditions.push({
-      $or: [
-        { name: regex },
-        {
-          'creatorProfile.instagramHandle': regex,
-          'privacy.isPrivate': { $ne: true },
-          'privacy.showInstagram': true,
-        },
-      ],
-    });
+      andConditions.push({
+        $or: [
+          { name: regex },
+          {
+            'creatorProfile.instagramHandle': regex,
+            'privacy.isPrivate': { $ne: true },
+            'privacy.showInstagram': true,
+          },
+        ],
+      });
+    } else if (!region) {
+      return [];
+    }
   }
 
   if (region) {
@@ -51,7 +55,11 @@ const searchPublicRiders = async ({ q, region, limit = 20 }) => {
     });
   }
 
-  const filter = andConditions.length > 0 ? { $and: andConditions } : {};
+  if (andConditions.length === 0) {
+    return [];
+  }
+
+  const filter = { $and: andConditions };
 
   return User.find(filter)
     .select(
