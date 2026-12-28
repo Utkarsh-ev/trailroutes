@@ -3,6 +3,8 @@ const User = require('./user.model');
 
 const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const findById = async (userId) => {
   if (!isValidObjectId(userId)) return null;
   return User.findById(userId);
@@ -21,7 +23,46 @@ const updatePrivacyById = async (userId, privacyPatch) => {
   );
 };
 
+const searchPublicRiders = async ({ q, region, limit = 20 }) => {
+  const andConditions = [];
+
+  if (q) {
+    const cleanQuery = q.replace(/^@/, '');
+    const regex = new RegExp(escapeRegex(cleanQuery), 'i');
+
+    andConditions.push({
+      $or: [
+        { name: regex },
+        {
+          'creatorProfile.instagramHandle': regex,
+          'privacy.isPrivate': { $ne: true },
+          'privacy.showInstagram': true,
+        },
+      ],
+    });
+  }
+
+  if (region) {
+    const regionRegex = new RegExp(escapeRegex(region), 'i');
+    andConditions.push({
+      homeRegion: regionRegex,
+      'privacy.isPrivate': { $ne: true },
+      'privacy.showHomeRegion': true,
+    });
+  }
+
+  const filter = andConditions.length > 0 ? { $and: andConditions } : {};
+
+  return User.find(filter)
+    .select(
+      'name bikeModel homeRegion trustScore isTrailScout privacy creatorProfile.status creatorProfile.instagramHandle'
+    )
+    .sort({ isTrailScout: -1, trustScore: -1, createdAt: -1 })
+    .limit(limit);
+};
+
 module.exports = {
   findById,
   updatePrivacyById,
+  searchPublicRiders,
 };

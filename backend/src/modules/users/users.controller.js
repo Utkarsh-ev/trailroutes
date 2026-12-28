@@ -31,8 +31,20 @@ const getProfileById = async (req, res) => {
   }
 };
 
+const searchUsers = async (req, res) => {
+  try {
+    const { q, region } = req.query;
+    const users = await usersService.searchRiders({ q, region });
+    return res.status(200).json({ count: users.length, users });
+  } catch (error) {
+    const status = error.statusCode || 500;
+    return res.status(status).json({ message: error.message || 'Server error searching riders' });
+  }
+};
+
 module.exports = {
   getMe,
   updatePrivacy,
   getProfileById,
+  searchUsers,
 };

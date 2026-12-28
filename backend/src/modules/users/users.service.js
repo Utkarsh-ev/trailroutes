@@ -99,8 +99,28 @@ const getPublicProfile = async (targetUserId, viewerId = null) => {
   return formatPublicProfile(user, viewerId);
 };
 
+const searchRiders = async ({ q, region }) => {
+  const trimmedQ = typeof q === 'string' ? q.trim() : '';
+  const trimmedRegion = typeof region === 'string' ? region.trim() : '';
+
+  if (!trimmedQ && !trimmedRegion) {
+    const error = new Error('Provide a search query (q) or region filter');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const users = await usersRepository.searchPublicRiders({
+    q: trimmedQ,
+    region: trimmedRegion,
+    limit: 20,
+  });
+
+  return users.map((user) => formatPublicProfile(user, null));
+};
+
 module.exports = {
   getMyProfile,
   updateMyPrivacy,
   getPublicProfile,
+  searchRiders,
 };
