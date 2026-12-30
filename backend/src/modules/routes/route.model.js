@@ -107,8 +107,12 @@ const routeSchema = new mongoose.Schema(
     },
     approvalStatus: {
       type: String,
-      enum: ['pending', 'approved', 'rejected'],
+      enum: ['pending', 'approved', 'rejected', 'expired'],
       default: 'pending',
+    },
+    expiresAt: {
+      type: Date,
+      default: null,
     },
     // Intentional Denormalization: updated whenever a new Ride Report is posted
     latestStatus: {
@@ -132,5 +136,13 @@ const routeSchema = new mongoose.Schema(
 routeSchema.index({ startPoint: '2dsphere' });
 routeSchema.index({ approvalStatus: 1 });
 routeSchema.index({ region: 1 });
+// Keep expired drafts recoverable for 30 days before MongoDB purges them
+routeSchema.index(
+  { expiresAt: 1 },
+  {
+    expireAfterSeconds: 30 * 24 * 60 * 60,
+    partialFilterExpression: { approvalStatus: 'expired' },
+  }
+);
 
 module.exports = mongoose.model('Route', routeSchema);

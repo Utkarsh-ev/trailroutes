@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const routesRepository = require('./routes.repository');
 const usersRepository = require('../users/users.repository');
 
@@ -13,6 +14,10 @@ const DUPLICATE_RADIUS_METERS = 1000;
 const DEFAULT_SEARCH_RADIUS_KM = 30;
 const MAX_SEARCH_RADIUS_KM = 500;
 const MAX_VIEWPOINTS = 20;
+const MAX_PENDING_ROUTES = 3;
+const PENDING_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+const createPendingExpiryDate = () => new Date(Date.now() + PENDING_EXPIRY_MS);
 
 const createHttpError = (statusCode, message, extra = {}) => {
   const error = new Error(message);
@@ -65,6 +70,46 @@ const generateUniqueSlug = async (title) => {
   }
 
   return `${baseSlug}-${Date.now().toString(36)}`;
+};
+
+const validateViewpoint = (vp, label = 'viewpoint') => {
+  if (!vp || typeof vp !== 'object') {
+    throw createHttpError(400, `${label} must be an object.`);
+  }
+  const name = typeof vp.name === 'string' ? vp.name.trim() : '';
+  if (!name || name.length > 80) {
+    throw createHttpError(400, `${label}.name is required and must be at most 80 characters.`);
+  }
+  let note = '';
+  if (vp.note !== undefined) {
+    if (typeof vp.note !== 'string') {
+      throw createHttpError(400, `${label}.note must be a string.`);
+    }
+    note = vp.note.trim();
+    if (note.length > 200) {
+      throw createHttpError(400, `${label}.note must be at most 200 characters.`);
+    }
+  }
+  if (!vp.location || typeof vp.location !== 'object') {
+    throw createHttpError(400, `${label}.location is required as GeoJSON Point.`);
+  }
+  if (vp.location.type !== undefined && vp.location.type !== 'Point') {
+    throw createHttpError(400, `${label}.location.type must be 'Point'.`);
+  }
+  if (!isValidLngLat(vp.location.coordinates)) {
+    throw createHttpError(
+      400,
+      `${label}.location.coordinates must be valid [longitude, latitude] numbers.`
+    );
+  }
+  return {
+    name,
+    note,
+    location: {
+      type: 'Point',
+      coordinates: [vp.location.coordinates[0], vp.location.coordinates[1]],
+    },
+  };
 };
 
 const validateAndNormalizeCreatePayload = (payload = {}) => {
@@ -187,54 +232,9 @@ const validateAndNormalizeCreatePayload = (payload = {}) => {
     if (payload.viewpoints.length > MAX_VIEWPOINTS) {
       throw createHttpError(400, `A route can have at most ${MAX_VIEWPOINTS} viewpoints.`);
     }
-    viewpoints = payload.viewpoints.map((vp, index) => {
-      if (!vp || typeof vp !== 'object') {
-        throw createHttpError(400, `viewpoints[${index}] must be an object.`);
-      }
-      const name = typeof vp.name === 'string' ? vp.name.trim() : '';
-      if (!name || name.length > 80) {
-        throw createHttpError(
-          400,
-          `viewpoints[${index}].name is required and must be at most 80 characters.`
-        );
-      }
-      let note = '';
-      if (vp.note !== undefined) {
-        if (typeof vp.note !== 'string') {
-          throw createHttpError(400, `viewpoints[${index}].note must be a string.`);
-        }
-        note = vp.note.trim();
-        if (note.length > 200) {
-          throw createHttpError(
-            400,
-            `viewpoints[${index}].note must be at most 200 characters.`
-          );
-        }
-      }
-      if (!vp.location || typeof vp.location !== 'object') {
-        throw createHttpError(
-          400,
-          `viewpoints[${index}].location is required as GeoJSON Point.`
-        );
-      }
-      if (vp.location.type !== undefined && vp.location.type !== 'Point') {
-        throw createHttpError(400, `viewpoints[${index}].location.type must be 'Point'.`);
-      }
-      if (!isValidLngLat(vp.location.coordinates)) {
-        throw createHttpError(
-          400,
-          `viewpoints[${index}].location.coordinates must be valid [longitude, latitude] numbers.`
-        );
-      }
-      return {
-        name,
-        note,
-        location: {
-          type: 'Point',
-          coordinates: [vp.location.coordinates[0], vp.location.coordinates[1]],
-        },
-      };
-    });
+    viewpoints = payload.viewpoints.map((vp, index) =>
+      validateViewpoint(vp, `viewpoints[${index}]`)
+    );
   }
 
   return {
@@ -263,10 +263,29 @@ const formatCreatedRoute = (route) => ({
   path: route.path || null,
   viewpoints: route.viewpoints,
   approvalStatus: route.approvalStatus,
+  expiresAt: route.expiresAt || null,
   latestStatus: route.latestStatus,
   lastReportDate: route.lastReportDate,
   reportCount: route.reportCount,
   createdAt: route.createdAt,
+});
+
+const formatMyRoute = (route) => ({
+  id: route._id,
+  title: route.title,
+  slug: route.slug,
+  region: route.region,
+  distanceKm: route.distanceKm,
+  difficulty: route.difficulty,
+  suitableVehicles: route.suitableVehicles,
+  startPoint: route.startPoint,
+  approvalStatus: route.approvalStatus,
+  expiresAt: route.expiresAt || null,
+  latestStatus: route.latestStatus,
+  lastReportDate: route.lastReportDate,
+  reportCount: route.reportCount,
+  createdAt: route.createdAt,
+  updatedAt: route.updatedAt,
 });
 
 const formatRouteSummary = (route) => ({
@@ -350,6 +369,20 @@ const createRoute = async (userId, payload = {}) => {
     user.creatorProfile?.status === 'verified';
   const approvalStatus = isAutoApproved ? 'approved' : 'pending';
 
+  // Enforce max 3 pending routes per rider (after lazily expiring overdue drafts)
+  let expiresAt = null;
+  if (approvalStatus === 'pending') {
+    await routesRepository.expireOverduePendingByCreator(userId);
+    const pendingCount = await routesRepository.countPendingByCreator(userId);
+    if (pendingCount >= MAX_PENDING_ROUTES) {
+      throw createHttpError(
+        429,
+        'Maximum 3 pending routes allowed at once. Wait for approval or expiry before submitting another.'
+      );
+    }
+    expiresAt = createPendingExpiryDate();
+  }
+
   const slug = await generateUniqueSlug(normalized.title);
 
   // Server-controlled fields override any client input (prevents Mass Assignment)
@@ -358,6 +391,7 @@ const createRoute = async (userId, payload = {}) => {
     slug,
     createdBy: userId,
     approvalStatus,
+    expiresAt,
     latestStatus: 'unknown',
     lastReportDate: null,
     reportCount: 0,
@@ -438,8 +472,83 @@ const getApprovedRouteBySlug = async (slug) => {
   return formatRouteDetail(route);
 };
 
+const getMyRoutes = async (userId) => {
+  await routesRepository.expireOverduePendingByCreator(userId, new Date());
+  const routes = await routesRepository.findByCreator(userId);
+  return routes.map(formatMyRoute);
+};
+
+const resubmitRoute = async (userId, routeId) => {
+  if (!mongoose.Types.ObjectId.isValid(routeId)) {
+    throw createHttpError(400, 'Invalid routeId.');
+  }
+
+  const route = await routesRepository.findById(routeId);
+  if (!route) {
+    throw createHttpError(404, 'Route not found.');
+  }
+
+  if (route.createdBy.toString() !== userId.toString()) {
+    throw createHttpError(403, 'You can only resubmit your own routes.');
+  }
+
+  if (route.approvalStatus !== 'expired') {
+    throw createHttpError(400, 'Only expired routes can be resubmitted.');
+  }
+
+  // Lazily expire overdue pending routes before enforcing the max-3 pending quota
+  await routesRepository.expireOverduePendingByCreator(userId, new Date());
+  const pendingCount = await routesRepository.countPendingByCreator(userId);
+  if (pendingCount >= MAX_PENDING_ROUTES) {
+    throw createHttpError(
+      429,
+      'Maximum 3 pending routes allowed at once. Wait for approval or expiry before submitting another.'
+    );
+  }
+
+  const updated = await routesRepository.resubmitExpiredRoute(
+    routeId,
+    createPendingExpiryDate()
+  );
+  return formatMyRoute(updated);
+};
+
+const addViewpoint = async (userId, routeId, payload = {}) => {
+  if (!mongoose.Types.ObjectId.isValid(routeId)) {
+    throw createHttpError(400, 'Invalid routeId.');
+  }
+
+  const viewpointData = validateViewpoint(payload, 'viewpoint');
+
+  const route = await routesRepository.findById(routeId);
+  if (!route) {
+    throw createHttpError(404, 'Route not found.');
+  }
+
+  if (route.approvalStatus !== 'approved') {
+    throw createHttpError(400, 'Viewpoints can only be added to approved routes.');
+  }
+
+  if (Array.isArray(route.viewpoints) && route.viewpoints.length >= MAX_VIEWPOINTS) {
+    throw createHttpError(400, `Maximum ${MAX_VIEWPOINTS} viewpoints allowed per route.`);
+  }
+
+  const updated = await routesRepository.appendViewpoint(routeId, viewpointData);
+  if (!updated) {
+    throw createHttpError(400, `Maximum ${MAX_VIEWPOINTS} viewpoints allowed per route.`);
+  }
+
+  return {
+    viewpoint: viewpointData,
+    route: formatCreatedRoute(updated),
+  };
+};
+
 module.exports = {
   createRoute,
   listApprovedRoutes,
   getApprovedRouteBySlug,
+  getMyRoutes,
+  resubmitRoute,
+  addViewpoint,
 };

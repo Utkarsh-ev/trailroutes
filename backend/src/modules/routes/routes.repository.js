@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Route = require('./route.model');
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -82,6 +83,83 @@ const findApprovedBySlug = async (slug) => {
   );
 };
 
+const findById = async (routeId) => {
+  if (!mongoose.Types.ObjectId.isValid(routeId)) return null;
+  return Route.findById(routeId);
+};
+
+const countPendingByCreator = async (userId) => {
+  if (!mongoose.Types.ObjectId.isValid(userId)) return 0;
+  return Route.countDocuments({
+    createdBy: userId,
+    approvalStatus: 'pending',
+  });
+};
+
+const expireOverduePendingByCreator = async (userId, now = new Date()) => {
+  if (!mongoose.Types.ObjectId.isValid(userId)) return null;
+  return Route.updateMany(
+    {
+      createdBy: userId,
+      approvalStatus: 'pending',
+      expiresAt: { $lte: now },
+    },
+    { $set: { approvalStatus: 'expired' } }
+  );
+};
+
+const findByCreator = async (userId) => {
+  if (!mongoose.Types.ObjectId.isValid(userId)) return [];
+  return Route.find({ createdBy: userId })
+    .select(
+      'title slug region distanceKm difficulty suitableVehicles startPoint approvalStatus expiresAt latestStatus lastReportDate reportCount createdAt updatedAt'
+    )
+    .sort({ createdAt: -1 });
+};
+
+const resubmitExpiredRoute = async (routeId, newExpiresAt) => {
+  if (!mongoose.Types.ObjectId.isValid(routeId)) return null;
+  return Route.findByIdAndUpdate(
+    routeId,
+    {
+      $set: {
+        approvalStatus: 'pending',
+        expiresAt: newExpiresAt,
+      },
+    },
+    { new: true, runValidators: true }
+  );
+};
+
+const appendViewpoint = async (routeId, viewpointData) => {
+  if (!mongoose.Types.ObjectId.isValid(routeId)) return null;
+  // Guard viewpoint array length < 20 atomically to prevent concurrent cap overflow
+  return Route.findOneAndUpdate(
+    {
+      _id: routeId,
+      approvalStatus: 'approved',
+      'viewpoints.19': { $exists: false },
+    },
+    { $push: { viewpoints: viewpointData } },
+    { new: true, runValidators: true }
+  );
+};
+
+const recordNewReportStats = async (routeId, { latestStatus, lastReportDate }) => {
+  if (!mongoose.Types.ObjectId.isValid(routeId)) return null;
+  return Route.findByIdAndUpdate(
+    routeId,
+    {
+      $set: {
+        latestStatus,
+        lastReportDate,
+      },
+      $inc: { reportCount: 1 },
+    },
+    { new: true }
+  );
+};
+
 const createRoute = async (routeData) => {
   return Route.create(routeData);
 };
@@ -89,7 +167,14 @@ const createRoute = async (routeData) => {
 module.exports = {
   findDuplicateWithinMeters,
   findBySlug,
+  findById,
   findApprovedRoutes,
   findApprovedBySlug,
+  countPendingByCreator,
+  expireOverduePendingByCreator,
+  findByCreator,
+  resubmitExpiredRoute,
+  appendViewpoint,
+  recordNewReportStats,
   createRoute,
 };

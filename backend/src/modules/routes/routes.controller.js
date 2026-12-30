@@ -55,8 +55,58 @@ const getRouteBySlug = async (req, res) => {
   }
 };
 
+const getMyRoutes = async (req, res) => {
+  try {
+    const routes = await routesService.getMyRoutes(req.user.id);
+    return res.status(200).json({ count: routes.length, routes });
+  } catch (error) {
+    const status = error.statusCode || 500;
+    return res.status(status).json({
+      message: error.message || 'Server error fetching your routes',
+    });
+  }
+};
+
+const resubmitRoute = async (req, res) => {
+  try {
+    const route = await routesService.resubmitRoute(req.user.id, req.params.routeId);
+    return res.status(200).json({
+      message: 'Route resubmitted for approval.',
+      route,
+    });
+  } catch (error) {
+    const status = error.statusCode || 500;
+    return res.status(status).json({
+      message: error.message || 'Server error resubmitting route',
+    });
+  }
+};
+
+const addViewpoint = async (req, res) => {
+  try {
+    const { viewpoint, route } = await routesService.addViewpoint(
+      req.user.id,
+      req.params.routeId,
+      req.body
+    );
+    return res.status(201).json({
+      message: 'Viewpoint added to route.',
+      viewpoint,
+      route,
+    });
+  } catch (error) {
+    const status = error.statusCode || 500;
+    return res.status(status).json({
+      message: error.message || 'Server error adding viewpoint',
+    });
+  }
+};
+
 module.exports = {
   createRoute,
   getRoutes,
   getRouteBySlug,
+  getMyRoutes,
+  resubmitRoute,
+  addViewpoint,
 };
