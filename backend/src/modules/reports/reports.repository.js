@@ -29,7 +29,7 @@ const findPaginatedByRouteId = async (routeId, { page = 1, limit = 5 } = {}) => 
   const skip = (page - 1) * limit;
   const [reports, total] = await Promise.all([
     Report.find({ routeId })
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(limit)
       .populate('author', AUTHOR_PUBLIC_FIELDS),

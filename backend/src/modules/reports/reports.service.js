@@ -50,7 +50,22 @@ const parseRoadConditions = (rawConditions) => {
 
 const cleanupCloudinaryUploads = async (publicIds) => {
   if (!publicIds.length) return;
-  await Promise.allSettled(publicIds.map((publicId) => deleteImage(publicId)));
+  try {
+    const outcomes = await Promise.allSettled(
+      publicIds.map((publicId) => deleteImage(publicId))
+    );
+    outcomes.forEach((outcome, index) => {
+      if (outcome.status === 'rejected') {
+        console.error(
+          `Cloudinary rollback failed for ${publicIds[index]}:`,
+          outcome.reason?.message || outcome.reason
+        );
+      }
+    });
+  } catch (cleanupError) {
+    // Never mask the original database or upload error
+    console.error('Unexpected Cloudinary rollback error:', cleanupError.message);
+  }
 };
 
 const formatAuthor = (author) => {
@@ -164,6 +179,11 @@ const createReport = async (userId, payload = {}, files = []) => {
     for (const file of files) {
       const uploaded = await uploadImageBuffer(file.buffer, {
         folder: 'trailroutes/reports',
+        format: 'webp',
+        transformation: [
+          { width: 1600, crop: 'limit' },
+          { quality: 'auto', fetch_format: 'webp' },
+        ],
       });
       uploadedPublicIds.push(uploaded.publicId);
       uploadedPhotos.push({
@@ -199,10 +219,23 @@ const createReport = async (userId, payload = {}, files = []) => {
       lastReportDate: savedReport.dateRidden,
     });
   } catch (dbError) {
+    let reportRolledBack = !savedReport?._id;
     if (savedReport?._id) {
-      await reportsRepository.deleteById(savedReport._id).catch(() => {});
+      try {
+        await reportsRepository.deleteById(savedReport._id);
+        reportRolledBack = true;
+      } catch (rollbackError) {
+        // Keep Cloudinary photos intact if the saved report could not be deleted
+        console.error(
+          `MongoDB report rollback failed for ${savedReport._id}:`,
+          rollbackError.message
+        );
+      }
     }
-    await cleanupCloudinaryUploads(uploadedPublicIds);
+
+    if (reportRolledBack) {
+      await cleanupCloudinaryUploads(uploadedPublicIds);
+    }
 
     // Handle concurrent retry race hitting unique index { author: 1, draftId: 1 }
     if (dbError.code === 11000) {
