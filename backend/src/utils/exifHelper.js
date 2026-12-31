@@ -28,25 +28,35 @@ const upload = multer({
   },
 });
 
+const formatMulterError = (err, res, fieldHint = "using field 'photos'") => {
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ message: 'Each photo must be 5 MB or smaller.' });
+    }
+    if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+      return res.status(400).json({
+        message: `Invalid file count or field name (${fieldHint}).`,
+      });
+    }
+    return res.status(400).json({ message: err.message });
+  }
+
+  return res
+    .status(err.statusCode || 400)
+    .json({ message: err.message || 'Invalid file upload.' });
+};
+
 const handlePhotoUpload = (req, res, next) => {
   upload.array('photos', MAX_FILES)(req, res, (err) => {
     if (!err) return next();
+    return formatMulterError(err, res, `max ${MAX_FILES} files using field 'photos'`);
+  });
+};
 
-    if (err instanceof multer.MulterError) {
-      if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(413).json({ message: 'Each photo must be 5 MB or smaller.' });
-      }
-      if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
-        return res.status(400).json({
-          message: `You can upload at most ${MAX_FILES} photos using field 'photos'.`,
-        });
-      }
-      return res.status(400).json({ message: err.message });
-    }
-
-    return res
-      .status(err.statusCode || 400)
-      .json({ message: err.message || 'Invalid file upload.' });
+const handleSinglePhotoUpload = (req, res, next) => {
+  upload.single('photo')(req, res, (err) => {
+    if (!err) return next();
+    return formatMulterError(err, res, "single file using field 'photo'");
   });
 };
 
@@ -185,6 +195,7 @@ module.exports = {
   MAX_FILE_SIZE_BYTES,
   MAX_FILES,
   handlePhotoUpload,
+  handleSinglePhotoUpload,
   distanceInMeters,
   verifyReportPhotosExif,
 };

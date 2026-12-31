@@ -160,6 +160,20 @@ const recordNewReportStats = async (routeId, { latestStatus, lastReportDate }) =
   );
 };
 
+const approveRouteById = async (routeId) => {
+  if (!mongoose.Types.ObjectId.isValid(routeId)) return null;
+  return Route.findByIdAndUpdate(
+    routeId,
+    {
+      $set: {
+        approvalStatus: 'approved',
+        expiresAt: null,
+      },
+    },
+    { new: true, runValidators: true }
+  );
+};
+
 const createRoute = async (routeData) => {
   return Route.create(routeData);
 };
@@ -176,5 +190,6 @@ module.exports = {
   resubmitExpiredRoute,
   appendViewpoint,
   recordNewReportStats,
+  approveRouteById,
   createRoute,
 };

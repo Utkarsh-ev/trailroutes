@@ -7,6 +7,15 @@ const { MAX_FILES, verifyReportPhotosExif } = require('../../utils/exifHelper');
 const ALLOWED_RIDE_TYPES = ['solo', 'group'];
 const ALLOWED_TRAIL_STATUSES = ['clear', 'caution', 'blocked'];
 const MAX_ROAD_CONDITIONS = 10;
+const MAX_CO_RIDER_ATTACHMENTS = 5;
+const WEBP_UPLOAD_OPTIONS = {
+  folder: 'trailroutes/reports',
+  format: 'webp',
+  transformation: [
+    { width: 1600, crop: 'limit' },
+    { quality: 'auto', fetch_format: 'webp' },
+  ],
+};
 
 const createHttpError = (statusCode, message) => {
   const error = new Error(message);
@@ -97,6 +106,15 @@ const formatReport = (report) => ({
   verificationStatus: report.verificationStatus,
   helpfulCount: report.helpfulCount,
   flagCount: report.flagCount,
+  coRiderCount: report.coRiderCount || 0,
+  coRiderUserIds: report.coRiderUserIds || [],
+  coRiders: (report.coRiders || []).map((entry) => ({
+    userId: entry.userId,
+    note: entry.note || '',
+    photo: entry.photo?.url
+      ? { url: entry.photo.url, publicId: entry.photo.publicId }
+      : null,
+  })),
   createdAt: report.createdAt,
 });
 
@@ -177,14 +195,7 @@ const createReport = async (userId, payload = {}, files = []) => {
   const uploadedPublicIds = [];
   try {
     for (const file of files) {
-      const uploaded = await uploadImageBuffer(file.buffer, {
-        folder: 'trailroutes/reports',
-        format: 'webp',
-        transformation: [
-          { width: 1600, crop: 'limit' },
-          { quality: 'auto', fetch_format: 'webp' },
-        ],
-      });
+      const uploaded = await uploadImageBuffer(file.buffer, WEBP_UPLOAD_OPTIONS);
       uploadedPublicIds.push(uploaded.publicId);
       uploadedPhotos.push({
         url: uploaded.url,
@@ -287,7 +298,91 @@ const getReportsByRouteId = async (routeId, query = {}) => {
   };
 };
 
+const checkInCoRider = async (userId, reportId, payload = {}, file = null) => {
+  if (!mongoose.Types.ObjectId.isValid(reportId)) {
+    throw createHttpError(400, 'Invalid reportId.');
+  }
+
+  let note = '';
+  if (payload?.note !== undefined) {
+    if (typeof payload.note !== 'string') {
+      throw createHttpError(400, 'note must be a string.');
+    }
+    note = payload.note.trim();
+    if (note.length > 200) {
+      throw createHttpError(400, 'note must be at most 200 characters.');
+    }
+  }
+
+  const report = await reportsRepository.findById(reportId);
+  if (!report) {
+    throw createHttpError(404, 'Ride report not found.');
+  }
+
+  if (report.rideType !== 'group') {
+    throw createHttpError(400, 'Co-rider check-ins are only allowed on group ride reports.');
+  }
+
+  if (report.author.toString() === userId.toString()) {
+    throw createHttpError(403, 'You cannot check in as a co-rider on your own report.');
+  }
+
+  const alreadyCheckedIn = (report.coRiderUserIds || []).some(
+    (id) => id.toString() === userId.toString()
+  );
+  if (alreadyCheckedIn) {
+    throw createHttpError(409, 'You have already checked in on this ride report.');
+  }
+
+  const hasAttachmentInput = Boolean(note || file);
+  const isAlreadyCapped = (report.coRiders?.length || 0) >= MAX_CO_RIDER_ATTACHMENTS;
+
+  let uploadedPhoto = null;
+  if (file && !isAlreadyCapped) {
+    uploadedPhoto = await uploadImageBuffer(file.buffer, WEBP_UPLOAD_OPTIONS);
+  }
+
+  const attachment =
+    hasAttachmentInput && !isAlreadyCapped
+      ? {
+          userId,
+          note,
+          ...(uploadedPhoto ? { photo: uploadedPhoto } : {}),
+        }
+      : null;
+
+  let result;
+  try {
+    result = await reportsRepository.addCoRiderCheckIn(reportId, userId, attachment);
+  } catch (dbError) {
+    if (uploadedPhoto?.publicId) {
+      await cleanupCloudinaryUploads([uploadedPhoto.publicId]);
+    }
+    throw dbError;
+  }
+
+  if (!result.report) {
+    if (uploadedPhoto?.publicId) {
+      await cleanupCloudinaryUploads([uploadedPhoto.publicId]);
+    }
+    throw createHttpError(409, 'You have already checked in on this ride report.');
+  }
+
+  // If a concurrent request filled the 5th slot during our upload, remove the unused asset
+  if (uploadedPhoto?.publicId && !result.attachmentAdded) {
+    await cleanupCloudinaryUploads([uploadedPhoto.publicId]);
+  }
+
+  const attachmentCapped = hasAttachmentInput && !result.attachmentAdded;
+  return {
+    coRiderCount: result.report.coRiderCount,
+    attachmentCapped,
+    report: formatReport(result.report),
+  };
+};
+
 module.exports = {
   createReport,
   getReportsByRouteId,
+  checkInCoRider,
 };

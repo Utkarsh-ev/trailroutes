@@ -16,6 +16,27 @@ const photoSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const coRiderAttachmentSchema = new mongoose.Schema(
+  {
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+    note: {
+      type: String,
+      trim: true,
+      maxlength: 200,
+      default: '',
+    },
+    photo: {
+      url: { type: String, trim: true },
+      publicId: { type: String, trim: true },
+    },
+  },
+  { _id: false }
+);
+
 const reportSchema = new mongoose.Schema(
   {
     routeId: {
@@ -91,6 +112,24 @@ const reportSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: 0,
+    },
+    coRiderCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    coRiderUserIds: {
+      type: [
+        {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'User',
+        },
+      ],
+      default: [],
+    },
+    coRiders: {
+      type: [coRiderAttachmentSchema],
+      default: [],
     },
   },
   {

@@ -1,4 +1,7 @@
+const crypto = require('crypto');
 const usersRepository = require('./users.repository');
+
+const INSTAGRAM_HANDLE_REGEX = /^[A-Za-z0-9._]{1,30}$/;
 
 const ALLOWED_PRIVACY_KEYS = [
   'isPrivate',
@@ -118,9 +121,48 @@ const searchRiders = async ({ q, region }) => {
   return users.map((user) => formatPublicProfile(user, null));
 };
 
+const applyForCreator = async (userId, payload = {}) => {
+  const rawHandle = typeof payload?.instagramHandle === 'string' ? payload.instagramHandle : '';
+  const normalizedHandle = rawHandle.trim().replace(/^@/, '').toLowerCase();
+
+  if (!INSTAGRAM_HANDLE_REGEX.test(normalizedHandle)) {
+    const error = new Error(
+      'Invalid Instagram handle. Use 1–30 characters (letters, numbers, dots, or underscores).'
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const user = await usersRepository.findById(userId);
+  if (!user) {
+    const error = new Error('User not found');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (user.creatorProfile?.status === 'verified') {
+    const error = new Error('Your creator profile is already verified.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const verificationCode = `TR-${crypto.randomInt(1000, 10000)}`;
+  await usersRepository.applyCreatorProfile(userId, {
+    instagramHandle: normalizedHandle,
+    verificationCode,
+  });
+
+  return {
+    status: 'pending',
+    instagramHandle: normalizedHandle,
+    verificationCode,
+  };
+};
+
 module.exports = {
   getMyProfile,
   updateMyPrivacy,
   getPublicProfile,
   searchRiders,
+  applyForCreator,
 };

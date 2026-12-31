@@ -92,9 +92,40 @@ const incrementTrustScoreAndCheckScout = async (userId, points = 5) => {
   return updated;
 };
 
+const applyCreatorProfile = async (userId, { instagramHandle, verificationCode }) => {
+  if (!isValidObjectId(userId)) return null;
+  return User.findByIdAndUpdate(
+    userId,
+    {
+      $set: {
+        'creatorProfile.instagramHandle': instagramHandle,
+        'creatorProfile.status': 'pending',
+        'creatorProfile.verificationCode': verificationCode,
+      },
+    },
+    { new: true, runValidators: true }
+  );
+};
+
+const updateCreatorVerificationStatus = async (userId, status) => {
+  if (!isValidObjectId(userId)) return null;
+  return User.findByIdAndUpdate(
+    userId,
+    {
+      $set: {
+        'creatorProfile.status': status,
+        'creatorProfile.verificationCode': null,
+      },
+    },
+    { new: true, runValidators: true }
+  );
+};
+
 module.exports = {
   findById,
   updatePrivacyById,
   searchPublicRiders,
   incrementTrustScoreAndCheckScout,
+  applyCreatorProfile,
+  updateCreatorVerificationStatus,
 };

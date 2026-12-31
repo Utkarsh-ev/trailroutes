@@ -62,6 +62,50 @@ const incrementFlagCount = async (reportId) => {
   );
 };
 
+const addCoRiderCheckIn = async (reportId, userId, attachment = null) => {
+  if (!mongoose.Types.ObjectId.isValid(reportId)) {
+    return { report: null, attachmentAdded: false };
+  }
+
+  // First try atomic check-in + attachment if coRiders array has fewer than 5 items
+  if (attachment) {
+    const withAttachment = await Report.findOneAndUpdate(
+      {
+        _id: reportId,
+        coRiderUserIds: { $ne: userId },
+        'coRiders.4': { $exists: false },
+      },
+      {
+        $inc: { coRiderCount: 1 },
+        $push: {
+          coRiderUserIds: userId,
+          coRiders: attachment,
+        },
+      },
+      { new: true, runValidators: true }
+    );
+
+    if (withAttachment) {
+      return { report: withAttachment, attachmentAdded: true };
+    }
+  }
+
+  // Fall back to count-only check-in (e.g. when no attachment or 5-attachment cap reached)
+  const countOnly = await Report.findOneAndUpdate(
+    {
+      _id: reportId,
+      coRiderUserIds: { $ne: userId },
+    },
+    {
+      $inc: { coRiderCount: 1 },
+      $push: { coRiderUserIds: userId },
+    },
+    { new: true }
+  );
+
+  return { report: countOnly, attachmentAdded: false };
+};
+
 module.exports = {
   findByAuthorAndDraftId,
   findById,
@@ -69,5 +113,6 @@ module.exports = {
   deleteById,
   incrementHelpfulCount,
   incrementFlagCount,
+  addCoRiderCheckIn,
   findPaginatedByRouteId,
 };

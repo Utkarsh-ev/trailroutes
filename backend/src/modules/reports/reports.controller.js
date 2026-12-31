@@ -44,7 +44,30 @@ const getReportsByRoute = async (req, res) => {
   }
 };
 
+const checkInCoRider = async (req, res) => {
+  try {
+    const result = await reportsService.checkInCoRider(
+      req.user.id,
+      req.params.reportId,
+      req.body,
+      req.file || null
+    );
+    return res.status(201).json({
+      message: result.attachmentCapped
+        ? 'Co-rider checked in (attachment limit of 5 reached).'
+        : 'Co-rider checked in successfully.',
+      ...result,
+    });
+  } catch (error) {
+    const status = error.statusCode || 500;
+    return res.status(status).json({
+      message: error.message || 'Server error checking in co-rider',
+    });
+  }
+};
+
 module.exports = {
   createReport,
   getReportsByRoute,
+  checkInCoRider,
 };

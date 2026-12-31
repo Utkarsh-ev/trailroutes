@@ -42,9 +42,22 @@ const searchUsers = async (req, res) => {
   }
 };
 
+const applyCreator = async (req, res) => {
+  try {
+    const result = await usersService.applyForCreator(req.user.id, req.body);
+    return res.status(200).json(result);
+  } catch (error) {
+    const status = error.statusCode || 500;
+    return res.status(status).json({
+      message: error.message || 'Server error submitting creator application',
+    });
+  }
+};
+
 module.exports = {
   getMe,
   updatePrivacy,
   getProfileById,
   searchUsers,
+  applyCreator,
 };

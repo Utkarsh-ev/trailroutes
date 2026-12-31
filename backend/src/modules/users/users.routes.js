@@ -6,6 +6,7 @@ const router = express.Router();
 
 router.get('/me', requireAuth, usersController.getMe);
 router.patch('/me/privacy', requireAuth, usersController.updatePrivacy);
+router.post('/creator-apply', requireAuth, usersController.applyCreator);
 router.get('/search', usersController.searchUsers);
 router.get('/:id', optionalAuth, usersController.getProfileById);
 
