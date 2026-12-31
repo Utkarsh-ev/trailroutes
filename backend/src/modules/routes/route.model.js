@@ -117,7 +117,17 @@ const routeSchema = new mongoose.Schema(
     // Intentional Denormalization: updated whenever a new Ride Report is posted
     latestStatus: {
       type: String,
-      enum: ['open', 'caution', 'muddy', 'waterlogged', 'closed', 'unknown'],
+      enum: [
+        'open',
+        'caution',
+        'muddy',
+        'waterlogged',
+        'closed',
+        'unknown',
+        'clear',
+        'blocked',
+        'unverified',
+      ],
       default: 'unknown',
     },
     lastReportDate: {
