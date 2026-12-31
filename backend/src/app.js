@@ -4,6 +4,7 @@ const authRoutes = require('./modules/auth/auth.routes');
 const usersRoutes = require('./modules/users/users.routes');
 const routesRoutes = require('./modules/routes/routes.routes');
 const reportsRoutes = require('./modules/reports/reports.routes');
+const groupsRoutes = require('./modules/groups/groups.routes');
 
 const app = express();
 
@@ -22,5 +23,6 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/routes', routesRoutes);
 app.use('/api/reports', reportsRoutes);
+app.use('/api/groups', groupsRoutes);
 
 module.exports = app;

@@ -39,9 +39,35 @@ const findPaginatedByRouteId = async (routeId, { page = 1, limit = 5 } = {}) => 
   return { reports, total };
 };
 
+const findById = async (reportId) => {
+  if (!mongoose.Types.ObjectId.isValid(reportId)) return null;
+  return Report.findById(reportId);
+};
+
+const incrementHelpfulCount = async (reportId) => {
+  if (!mongoose.Types.ObjectId.isValid(reportId)) return null;
+  return Report.findByIdAndUpdate(
+    reportId,
+    { $inc: { helpfulCount: 1 } },
+    { new: true }
+  );
+};
+
+const incrementFlagCount = async (reportId) => {
+  if (!mongoose.Types.ObjectId.isValid(reportId)) return null;
+  return Report.findByIdAndUpdate(
+    reportId,
+    { $inc: { flagCount: 1 } },
+    { new: true }
+  );
+};
+
 module.exports = {
   findByAuthorAndDraftId,
+  findById,
   createReport,
   deleteById,
+  incrementHelpfulCount,
+  incrementFlagCount,
   findPaginatedByRouteId,
 };

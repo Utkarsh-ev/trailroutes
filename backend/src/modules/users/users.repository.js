@@ -69,8 +69,32 @@ const searchPublicRiders = async ({ q, region, limit = 20 }) => {
     .limit(limit);
 };
 
+const incrementTrustScoreAndCheckScout = async (userId, points = 5) => {
+  if (!isValidObjectId(userId)) return null;
+
+  const updated = await User.findByIdAndUpdate(
+    userId,
+    { $inc: { trustScore: points } },
+    { new: true }
+  ).select('trustScore isTrailScout');
+
+  if (!updated) return null;
+
+  if (updated.trustScore >= 100 && !updated.isTrailScout) {
+    const promoted = await User.findOneAndUpdate(
+      { _id: userId, trustScore: { $gte: 100 }, isTrailScout: false },
+      { $set: { isTrailScout: true } },
+      { new: true }
+    ).select('trustScore isTrailScout');
+    return promoted || updated;
+  }
+
+  return updated;
+};
+
 module.exports = {
   findById,
   updatePrivacyById,
   searchPublicRiders,
+  incrementTrustScoreAndCheckScout,
 };
